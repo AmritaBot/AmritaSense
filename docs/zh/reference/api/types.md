@@ -134,7 +134,7 @@ class DICache:
 字段说明：
 
 - `args_hash`：当前 DI 参数类型的整数指纹，由 `_fingerprint_args()` 计算。作为缓存键 `hash((id(node.func), args_hash))` 的一部分。
-- `hash_trustable`：**缓存有效性门闩**（而非哈希正确性断言），指示 `args_hash` 是否保证与当前 `_ava_args` / `_ava_kwargs` 匹配。修改这些参数时置为 `False`；调用 `rehash_args()` 恢复。为 `False` 期间，LRU payload 既不被读取也不被写入。
+- `hash_trustable`：**缓存是否仍然可信的标记**（而非哈希正确性断言），指示 `args_hash` 是否保证与当前 `_ava_args` / `_ava_kwargs` 匹配。修改这些参数时置为 `False`；调用 `rehash_args()` 恢复。为 `False` 期间，LRU payload 既不被读取也不被写入。
 - `payload`：来自 `cachetools` 的 `LRUCache`，将缓存键映射到 `(static_kwargs, non_cacheable_factories)` 元组。最大 2048 条，按最近最少使用策略淘汰。`cacheable=True` 工厂的结果合并进 `static_kwargs`；`cacheable=False` 工厂每次调用重新解析。
 
 ## 事件类型

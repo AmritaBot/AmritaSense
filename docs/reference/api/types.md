@@ -92,7 +92,7 @@ class DICache:
 Fields:
 
 - `args_hash`: Integer fingerprint of the current DI argument types, computed by `_fingerprint_args()`. Used as part of the cache key `hash((id(node.func), args_hash))`.
-- `hash_trustable`: A **cache-validity gate** (not a hash-correctness assertion) indicating whether `args_hash` is guaranteed to match the current `_ava_args` / `_ava_kwargs`. Set to `False` whenever those arguments are modified; restored by `rehash_args()`. While `False`, the LRU payload is neither read nor written.
+- `hash_trustable`: A **marker for whether the cache can still be trusted** (not a hash-correctness assertion) indicating whether `args_hash` is guaranteed to match the current `_ava_args` / `_ava_kwargs`. Set to `False` whenever those arguments are modified; restored by `rehash_args()`. While `False`, the LRU payload is neither read nor written.
 - `payload`: An `LRUCache` (from `cachetools`) mapping cache keys to a `(static_kwargs, non_cacheable_factories)` tuple. Maximum 2048 entries with least-recently-used eviction. `cacheable=True` factory results are merged into `static_kwargs`; `cacheable=False` factories are re-resolved per call.
 
 ## Event Types

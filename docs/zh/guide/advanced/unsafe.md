@@ -88,7 +88,7 @@ SQUASHED_LOOP: bool = False
 
 启用后，`WHILE` 和 `DO-WHILE` 循环以单个原生 Python `while` 循环执行，不再通过重复的 `call_offset`/`jump_near` 调用在 `WhileNode`/`DONode` → condition → action → `CheckUpNode`/`DowhileNode` 之间跳跃。整个循环体在单个解释器步骤内运行，避免了每次迭代的指针推进、锁获取和跳转操作的开销。
 
-**适用场景**：热循环场景（具有大量迭代的紧内层循环），迭代间开销可测量且不需要在外层中断单个循环子步骤。注意在压扁模式下，`BreakLoop` 和 `jump_marked` 仍然被正确处理——不支持跳转到循环结构之外的地址。
+**适用场景**：热循环场景（具有大量迭代的紧内层循环），迭代间开销可测量且不需要在外层中断单个循环子步骤。注意在展平模式下，`BreakLoop` 和 `jump_marked` 仍然被正确处理——不支持跳转到循环结构之外的地址。
 
 ### `WORKFLOW_DI_NO_CACHE`
 
@@ -160,7 +160,7 @@ WORKFLOW_DI_PRELOAD_BATCH: int = 10
 | `DISABLE_EXC_IGNORED`       | `False` | 禁用异常自动穿透                 |
 | `NO_DEPENDENCY_META_CACHE`  | `False` | 每次调用重新解析依赖元数据       |
 | `NO_SHARED_MIDDLEWARE`      | `False` | fork 时不继承父中间件            |
-| `SQUASHED_LOOP`             | `False` | 将 while/do-while 压扁为原生循环 |
+| `SQUASHED_LOOP`             | `False` | 将 while/do-while 展平为原生循环 |
 | `WORKFLOW_DI_NO_CACHE`      | `False` | 禁用 DI 结果缓存（可重复写入）   |
 | `WORKFLOW_DI_PRELOAD_CACHE` | `False` | 启动时预解析所有节点的 DI        |
 | `WORKFLOW_DI_PRELOAD_BATCH` | `10`    | DI 预加载批量大小（可重复写入）  |

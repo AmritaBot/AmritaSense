@@ -14,7 +14,7 @@ The dependency injection system resolves dependencies before node execution and 
 
 ## Basic usage: Depends() declaration
 
-Dependency injection is implemented through `Depends()`. `Depends()` accepts a dependency provider function and returns a dependency factory that is called at node execution time to obtain the actual dependency value.
+Don't let the name scare you off. In code it is simply a default value on a parameter: `Depends()` takes a provider function and returns a factory, and the engine calls that factory at node execution time to get the real value.
 
 ### Syntax
 
@@ -168,7 +168,7 @@ This design ensures that dependency injection remains robust and predictable whi
 
 ## DI Result Cache
 
-The `WorkflowInterpreter` maintains an internal DI result cache (`_di_cache`) to avoid redundant dependency resolution when the same node is executed multiple times with the same argument types.
+Here's the short version: the `WorkflowInterpreter` keeps an internal DI result cache (`_di_cache`), so it does not resolve the same node's dependencies again and again when the argument types stay the same.
 
 ### How it works
 
@@ -202,9 +202,9 @@ For **generator** providers, sharing is governed by `scope` instead of `use_cach
 ### Cache lifecycle
 
 - **Initialization**: The cache is created during `WorkflowInterpreter.__init__()` with an initial args fingerprint.
-- **Lookup**: Before resolving dependencies for a node, the interpreter checks `_di_cache.payload` for a matching key. On a cache hit, the cached static kwargs are used directly, skipping static dependency resolution.
-- **Per-call factories**: `cacheable=False` factories stored in the cache entry are re-resolved on every invocation.
-- **Invalidation**: Modifying `_ava_args` or `_ava_kwargs` sets `hash_trustable = False` (a cache-validity gate), indicating the args fingerprint may be stale. Call `rehash_args()` to recompute the fingerprint and restore trust. If the new fingerprint differs from the old one, the entire cache is cleared.
+- **Lookup**: Before resolving dependencies for a node, the interpreter checks `_di_cache.payload` for a matching key. On a cache hit, the cached static keyword arguments are used directly, skipping static dependency resolution.
+- **Factories resolved on every call**: `cacheable=False` factories stored in the cache entry are re-resolved on every invocation.
+- **Invalidation**: Modifying `_ava_args` or `_ava_kwargs` sets `hash_trustable = False` (a marker for whether the cache can still be trusted), indicating the args fingerprint may be stale. Call `rehash_args()` to recompute the fingerprint and restore trust. If the new fingerprint differs from the old one, the entire cache is cleared.
 - **Disable**: Set `__flags__.WORKFLOW_DI_NO_CACHE = True` to disable caching entirely.
 
 ### Code example
@@ -231,9 +231,9 @@ When `__flags__.WORKFLOW_DI_PRELOAD_CACHE` is enabled, the interpreter pre-resol
 
 1. `run()` calls `_refresh_di_cache_full()` after resolving runtime arguments
 2. The method walks the entire workflow graph using `advance_pointer()` with a temporary `PointerVector`
-3. For each node, it spawns an async worker that resolves DI and stores the result in `_di_cache.payload`
-4. Workers run in concurrent batches controlled by `WORKFLOW_DI_PRELOAD_BATCH` (default: 10)
-5. The preloader respects the cache capacity — if `_di_cache.payload` reaches its maximum size (2048), remaining nodes are skipped to avoid cache thrashing
+3. For each node, it starts an async task that resolves DI and stores the result in `_di_cache.payload`
+4. These tasks run in concurrent batches controlled by `WORKFLOW_DI_PRELOAD_BATCH` (default: 10)
+5. The preloader respects the cache capacity — if `_di_cache.payload` reaches its maximum size (2048), remaining nodes are skipped to avoid evicting entries over and over
 6. After preloading completes, the main loop starts — every `_call()` is a cache hit
 
 ### Performance characteristics
@@ -304,7 +304,7 @@ A malformed declaration raises `DependsDeclarationError` while the node or handl
 
 ## Generator Dependencies and Lifecycle
 
-A provider may be a generator. The value before `yield` is injected, and everything after it runs as a teardown:
+A provider can also be a generator. Those dependencies gain a lifetime: the value before `yield` is injected, and everything after it is treated as teardown that runs when the scope closes:
 
 ```python
 from collections.abc import AsyncIterator

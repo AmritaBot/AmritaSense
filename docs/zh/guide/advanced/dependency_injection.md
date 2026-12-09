@@ -14,7 +14,7 @@ AmritaSense 工作流引擎集成了依赖注入（Dependency Injection, DI）�
 
 ## 基本用法：Depends() 声明
 
-依赖注入通过 `Depends()` 函数实现。`Depends()` 接收一个依赖提供者函数，并返回一个依赖工厂，该工厂会在节点执行时被调用来获取实际的依赖值。
+别被“依赖注入”这个名字吓到，落到代码里其实很简单：给参数加一个默认值。`Depends()` 接收一个提供者函数，返回一个依赖工厂，节点执行时由引擎调用它，把真正的值取出来。
 
 ### 基本语法
 
@@ -99,7 +99,7 @@ async def on_event(event: Any, pc: WorkflowInterpreter = Depends(POINTER_DEPENDS
 
 事件/钩子系统通过与节点执行相同的 `MatcherFactory` 机制解析依赖，因此整个引擎中的行为是一致的。
 
-## 关键行为：返回 None 将直接“炸掉”工作流
+## 关键行为：返回 None 会直接结束工作流
 
 依赖注入系统有一个重要的行为特性：**如果依赖提供者函数返回 `None`，整个工作流将被终止**。
 
@@ -170,7 +170,7 @@ Try(needs_dependency).CATCH(DependsInjectFailed, on_failure)
 
 ## DI 结果缓存
 
-`WorkflowInterpreter` 维护一个内部 DI 结果缓存（`_di_cache`），避免在相同参数类型下重复执行同一节点的依赖解析。
+先说结论：`WorkflowInterpreter` 内部维护了一份 DI 结果缓存（`_di_cache`），用来避免在参数类型相同的情况下，对同一个节点反复做依赖解析。
 
 ### 工作原理
 
@@ -202,9 +202,9 @@ cache_key = hash((id(node.func), code))
 ### 缓存生命周期
 
 - **初始化**：`WorkflowInterpreter.__init__()` 中创建，携带初始参数指纹。
-- **查询**：解析节点依赖前，先检查 `_di_cache.payload` 是否有匹配键。命中则直接使用缓存的静态 kwargs，跳过静态依赖解析。
-- **逐调用工厂**：缓存条目中 `cacheable=False` 的工厂每次调用都会重新解析。
-- **失效**：修改 `_ava_args` 或 `_ava_kwargs` 会将 `hash_trustable` 设为 `False`（缓存有效性门闩），表示参数指纹可能过期。调用 `rehash_args()` 重新计算并恢复信任。若新指纹与旧值不同，整个缓存被清空。
+- **查询**：解析节点依赖前，先检查 `_di_cache.payload` 是否有匹配键。命中则直接使用缓存的静态关键字参数，跳过静态依赖解析。
+- **每次调用都重新解析的工厂**：缓存条目中 `cacheable=False` 的工厂每次调用都会重新解析。
+- **失效**：修改 `_ava_args` 或 `_ava_kwargs` 会将 `hash_trustable` 设为 `False`（缓存是否仍然可信的标记），表示参数指纹可能过期。调用 `rehash_args()` 重新计算并恢复信任。若新指纹与旧值不同，整个缓存被清空。
 - **禁用**：设置 `__flags__.WORKFLOW_DI_NO_CACHE = True` 完全关闭缓存。
 
 ### 代码示例
@@ -231,9 +231,9 @@ await pc2.run()  # 每个节点从头重新解析依赖
 
 1. `run()` 在解析完运行时参数后调用 `_refresh_di_cache_full()`
 2. 方法使用临时 `PointerVector` + `advance_pointer()` 遍历整个工作流图
-3. 为每个节点启动一个异步 worker，解析 DI 并将结果存入 `_di_cache.payload`
-4. Worker 以 `WORKFLOW_DI_PRELOAD_BATCH`（默认 10）控制的并发批量运行
-5. 预加载器尊重缓存容量上限——若 `_di_cache.payload` 达到最大容量（2048），跳过剩余节点以避免缓存颠簸
+3. 为每个节点启动一个异步任务，解析 DI 并将结果存入 `_di_cache.payload`
+4. 这些任务按 `WORKFLOW_DI_PRELOAD_BATCH`（默认 10）分批并发执行
+5. 预加载器尊重缓存容量上限——若 `_di_cache.payload` 达到最大容量（2048），跳过剩余节点以避免缓存被反复淘汰
 6. 预加载完成后主循环启动——每次 `_call()` 均为缓存命中
 
 ### 性能特征
@@ -304,7 +304,7 @@ def my_node(
 
 ## 生成器依赖与生命周期
 
-提供者可以是生成器：`yield` 之前的值被注入，之后的部分作为清理逻辑执行：
+提供者也可以写成生成器，这类依赖会多一层生命周期：`yield` 之前的值被注入，之后的部分当作清理逻辑，等作用域结束时再执行：
 
 ```python
 from collections.abc import AsyncIterator

@@ -318,7 +318,7 @@ segment [4]:
 | 键盘按下 `Ctrl+C`      | 打印 `⏸️  Stop at: [addr]`                               |
 | 节点内抛出异常（崩溃） | 打印 `⚠️  Node crashed: ... Panic saved, use inspect().` |
 
-崩溃后执行不会丢失——`_panic_exc`、`_pointer`、`_ret_addr_stack` 全部保留，可以用 `inspect()` 查看完整现场。
+崩溃后执行不会丢失——`_panic_exc`、`_pointer`、`_ret_addr_stack` 全部保留，可以用 `inspect()` 查看完整状态。
 
 ## 断点系统
 
@@ -414,7 +414,7 @@ AmritaSense 的 Panic/Recover 机制是调试器的核心能力之一。当节�
   [crash_here] about to explode 💥
 ⚠️  Node crashed: RuntimeError('planned crash for demo'). Panic saved, use inspect().
 
-# 2. 查看崩溃现场
+# 2. 查看崩溃状态
 >>> inspect(inter)  # 显示完整状态：_panic_exc = RuntimeError,
                      # _pointer 停在 crash_here, 栈完整保留
 
@@ -435,7 +435,7 @@ AmritaSense 的 Panic/Recover 机制是调试器的核心能力之一。当节�
 
 ### 它解决什么问题
 
-panic 默认会一路抛出 `run()`：`finally` 里清掉 `_waiter_fut`、把异常存进 `_panic_exc`，然后交还给调用方。现场其实完整保留着——指针停在崩溃节点、返回栈没动、上下文栈还在——但等你回到解释器时，通常只剩一份 traceback。
+panic 默认会一路抛出 `run()`：`finally` 里清掉 `_waiter_fut`、把异常存进 `_panic_exc`，然后交还给调用方。状态其实完整保留着——指针停在崩溃节点、返回栈没动、上下文栈还在——但等你回到解释器时，通常只剩一份 traceback。
 
 这个开关把"抛出之前的那几十秒"留给你。
 
@@ -466,7 +466,7 @@ SDB_REPL_TIMEOUT=300 # 无人输入多少秒后自动退出；0 表示不限
 
 `SDB_REPL_DISABLE` 永远优先于 `SDB_REPL_FORCE`：一个被显式关掉救援的环境，不应该被别处遗留的 FORCE 重新打开。
 
-**无论走哪条路，异常类型都不会被改写。** 救援只保留现场，不吞失败：`q` 退出时原异常照旧上抛，上游的 `except RuntimeError` 不会失效。
+**无论走哪条路，异常类型都不会被改写。** 救援只保留状态，不吞失败：`q` 退出时原异常照旧上抛，上游的 `except RuntimeError` 不会失效。
 
 ### 命令
 
@@ -543,7 +543,7 @@ panic suppressed; the remaining workflow ran to completion
 
 ### `py`：真正的 Python，不是简化表达式
 
-`py` 会拉起一个货真价实的解释器，命名空间里已经放好：
+`py` 会启动一个真正的解释器，命名空间里已经放好：
 
 ```python
 inter                     # 正在调试的解释器
@@ -569,8 +569,8 @@ after ran
 
 - **默认不吞异常**：`q`、`k`、EOF 之后原异常一律重抛；唯一的例外是显式的 `suppress`——它让 `run()` 正常返回，但仍会写一条 `logger.warning`、保留 `inter.get_exception()`，并把 `inter.panic_suppressed` 置为真。`kill` 与 `suppress` 都会调用 `_close_workflow_scope()`，因为 panic 后的 scope 是特意留着的。
 - **不阻塞非交互进程**：没有终端就直接抛，绝不把崩溃变成挂起。
-- **嵌套只刷新**：救援中再次 panic 不会叠一层 REPL，只更新报告并重绘现场。
-- **单一驱动者**：`s`/`n`/`fin`/`c`/`u` 与 `py` 里的 `await step_async` 共用一把令牌，第二条命令会被拒绝，而不是两个协程同时推指针。
+- **嵌套只刷新**：救援中再次 panic 不会叠一层 REPL，只更新报告并重绘状态。
+- **单一驱动者**：`s`/`n`/`fin`/`c`/`u` 与 `py` 里的 `await step_async` 共用同一个令牌，第二条命令会被拒绝，而不是两个协程同时推指针。
 - **`py` 不是沙箱**：拿到 `inter` 就等于拿到进程句柄。只在本地 TTY 下开放，不要接到网络或消息通道上。
 - **Ctrl-C 分两个阶段**：命令执行中按下会取消该命令；输入行时按下无法打断阻塞的读取（readline 在非主线程收不到信号），回车后会打印 `[interrupted]` 说明这次按键没有生效。
 - **无人输入会超时**：救援默认等待 300 秒（`SDB_REPL_TIMEOUT` 可调，`0` 关闭），超时后打印一行提示并把控制权交回，原异常照旧上抛。等待发生在读取线程，事件循环不会被冻住。
@@ -638,7 +638,7 @@ flowchart TD
     B --> C[step 执行 start_node]
     C --> D[step_over 越过 middle_node]
     D --> E[step 进入 crash_node 💥]
-    E --> F[inspect 查看崩溃现场]
+    E --> F[inspect 查看崩溃状态]
     F --> G[advance_pointer 跳过崩溃]
     G --> H[break_at_tag + cont 断点恢复]
     H --> I[设置多个断点 + list_breaks]

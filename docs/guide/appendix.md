@@ -46,6 +46,10 @@ Trap targets must not push or pop `_ret_addr_stack` themselves: `call_sub` pops 
 
 A dependency injection pattern inspired by FastAPI. Nodes declare the resources they need by declaring `Depends(factory)` in their function signatures. AmritaSense's dependency resolution system supports concurrent resolution, runtime injection, and type matching. If a factory function returns `None`, the workflow will terminate immediately.
 
+### Squashed Loop
+
+Runs the whole loop body as one native Python `while` instead of stepping through it node by node. Toggle it with `__flags__.SQUASHED_LOOP`; it pays off on tight inner loops with many iterations, at the cost of no per-node interruption points inside the loop. See [Squashed Loop mode](advanced/built-in_instruction_set/while_clause.md).
+
 ### Alias
 
 A globally unique symbol name bound to a node via the `ALIAS` instruction. Registered into `alias2vector_map` at compile time for `JMP` and `INVOKE` to look up and resolve at runtime. This is the foundation of AmritaSense's symbolic addressing system.
