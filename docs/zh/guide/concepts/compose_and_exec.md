@@ -147,7 +147,7 @@ async def my_fun(a: int, b: int) -> int:
 两者的优先级是：名字命中优先。只要形参名出现在 `extra_kwargs` 里，就用那个值，不会再走类型匹配。
 
 ::: tip
-执行时只要有任何一个参数解析失败，这一步就会中止，工作流随之停下。想接住它，可以用 `Try`/`CATCH` 捕获 `DependsInjectFailed`；而声明成 `Depends(f, optional=True)` 的依赖允许取到 `None`，不受这条规则影响。
+执行时只要有任何一个参数解析失败，这一步就会中止，工作流随之停下。想接住它，可以用 `Try`/`CATCH` 捕获 `DependsResolveFailed`（它是 `DependsException` 的子类）；而声明成 `Depends(f, optional=True)` 的依赖允许取到 `None`，不受这条规则影响。
 :::
 
 光看规则还是抽象，举个例子：

@@ -147,7 +147,7 @@ Arguments come in through the `extra_args` and `extra_kwargs` parameters of the 
 Precedence: a name hit wins. If the parameter name is present in `extra_kwargs`, that value is used and type matching never runs.
 
 ::: tip
-If any parameter fails to resolve, that step stops and the workflow halts. You can catch it with `Try`/`CATCH` on `DependsInjectFailed`; dependencies declared as `Depends(f, optional=True)` may resolve to `None` and are not affected by this rule.
+If any parameter fails to resolve, that step stops and the workflow halts. You can catch it with `Try`/`CATCH` on `DependsResolveFailed` (a subclass of `DependsException`); dependencies declared as `Depends(f, optional=True)` may resolve to `None` and are not affected by this rule.
 :::
 
 Rules alone stay abstract, so here is an example:
