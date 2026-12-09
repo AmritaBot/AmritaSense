@@ -84,6 +84,34 @@ def async_node(result: str = Depends(async_dependency)):
     print(f"Received: {result}")
 ```
 
+### Concurrency limits
+
+`Depends(f, max_concurrency=N)` caps how many times that declaration may be in
+flight at once. The budget belongs to the `Depends` object, not to the provider:
+
+```python
+SessionDep = Depends(get_session, max_concurrency=5)  # one shared budget
+
+
+@Node()
+def first(session: Session = SessionDep): ...
+
+
+@Node()
+def second(session: Session = SessionDep): ...
+```
+
+Declaring a fresh `Depends(get_session, max_concurrency=5)` at each site gives
+each declaration an independent budget, even though they call the same
+provider. The budget follows the declaration itself, so separate event loops
+draw from the same one instead of getting their own.
+
+For a plain provider the permit covers the call itself. For a generator
+provider it is held until the resource teardown runs, so a `yield` dependency
+keeps occupying its slot for the whole scope.
+
+That comes with a trap: an outer resolution holding the slot while an inner one waits for it leaves both stuck. Do not nest the same long-lived declaration inside itself; split separate long-lived resources into separate declarations. Note also that generator declarations sharing a provider, the same arguments and the same scope reuse one resource — only the resolution that creates it takes a slot.
+
 ## Event and hook integration
 
 AmritaSense uses the same dependency matcher for workflow nodes and hook/event handlers. That means event listener callbacks can also declare `Depends(...)` dependencies, and the runtime will resolve them before invoking the callback. This makes it possible to share the same dependency provider functions across normal nodes and external hooks.
@@ -101,7 +129,7 @@ The event/hook system resolves dependencies through the same `MatcherFactory` ma
 
 ## Important behavior: returning None terminates the workflow
 
-The dependency injection system has an important behavior: **if a dependency provider function returns `None`, the workflow terminates immediately**.
+The dependency injection system has an important behavior: **if a dependency provider function returns `None`, the workflow terminates immediately**, unless the declaration opts out with `Depends(f, optional=True)`.
 
 This design decision is based on:
 
@@ -111,7 +139,24 @@ This design decision is based on:
 
 ### Handling optional dependencies
 
-If a dependency can legitimately be absent, use a pattern like:
+If `None` is a legitimate value for the parameter, declare it:
+
+```python
+def get_maybe_value() -> str | None:
+    return None if some_condition else "value"
+
+
+@Node()
+def safe_node(value: str | None = Depends(get_maybe_value, optional=True)):
+    ...
+```
+
+`optional=True` relaxes the **value**, not the resolution: a provider that
+raises, or one whose own parameters cannot be filled, still fails exactly as it
+does without the flag.
+
+When "absent" has to stay distinguishable from "resolved to `None`", wrap the
+value and keep `optional=False`:
 
 ```python
 def optional_dependency():
@@ -126,23 +171,9 @@ class OptionalValue:
         self.value = value
 ```
 
-Or handle the conditional inside the node function instead of at the injection layer:
-
-```python
-def get_maybe_value():
-    if some_condition:
-        return "value"
-    return "default_value"
-
-
-@Node()
-def safe_node(value: str = Depends(get_maybe_value)):
-    pass
-```
-
 ### Error handling
 
-If a dependency provider returns `None`, resolving that node fails and the workflow raises a `DependsInjectFailed` (a `DependsException`). That is an ordinary exception, so a `Try`/`CATCH` block can handle it:
+If a dependency provider returns `None` and the declaration does not set `optional=True`, resolving that node fails and the workflow raises a `DependsResolveFailed` (a `DependsException`). That is an ordinary exception, so a `Try`/`CATCH` block can handle it:
 
 ```python
 def failing_dependency() -> str | None:
@@ -336,7 +367,7 @@ Both bare generator functions (`def ... yield`, `async def ... yield`) and provi
 
 Declaring a scope for a non-generator provider raises `DependsDeclarationError`. Declaring one that is not active at the resolution site raises `DependsInjectFailed`.
 
-Teardown runs in the reverse of declaration order, and it runs even when the node raises. A generator that yields `None` counts as a failed resolution — as with any other provider — but its teardown still runs.
+Teardown runs in the reverse of declaration order, and it runs even when the node raises. A generator that yields `None` counts as a failed resolution, as with any other provider, unless the declaration sets `optional=True`; its teardown still runs either way.
 
 A `"workflow"` scope is deliberately **not** closed when a run ends in a panic or a suspend: both are resumable, so resources stay alive until the interpreter is terminated. `await interpreter.terminate()` releases them and is safe to call more than once.
 
