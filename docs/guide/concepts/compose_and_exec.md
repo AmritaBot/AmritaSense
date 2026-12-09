@@ -1,15 +1,17 @@
 # Composition & Execution
 
+This chapter answers two questions: how nodes become a workflow, and how that workflow runs. If you just want to get two nodes wired up and running, the “Composition” and “Execution” sections are enough; where arguments come from can wait until the “Dependency declaration” section at the end.
+
 ## Nodes
 
-In AmritaSense, the common way to declare a node is using the `@Node()` decorator. For example:
+In AmritaSense, the usual way to declare a node is the `@Node()` decorator. For example:
 
 ```python
 @Node()
 def my_fun(): ...
 ```
 
-The `Node()` decorator accepts three parameters:
+The `Node()` decorator takes three parameters:
 
 ```python
 def Node(
@@ -19,87 +21,92 @@ def Node(
 ): ...
 ```
 
-**Explanation:**
+**Here is what each one does:**
 
-- `tag`: the node label used to **identify** the node, useful for external breakpoints, debugging, and visualization. See [Execution & Interrupt](/guide/concepts/exec_and_interrupt). Note that tags can be repeated.
-- `wrap_to_async`: whether to convert a **synchronous function** into an asynchronous one.
-- `address_able`: whether the node is allowed to be referenced by other nodes (via `ALIAS`, which will be covered later).
+- `tag`: the node label used to **identify** the node, handy for external breakpoints, debugging, and visualization. See [Execution & Interrupt](/guide/concepts/exec_and_interrupt). For now, just remember that tags can repeat.
+- `wrap_to_async`: whether to wrap a **synchronous function** into an asynchronous one.
+- `address_able`: whether the node may be referenced by other nodes (via `ALIAS`, covered later).
 
-Using `@Node()` returns a `Node` object. In fact, `Node` is a wrapper class with function metadata. It inherits from `BaseNode`, implements `__call__`, and can also be used like a normal function; the function signature comes from the original function.
+`@Node()` returns a `Node` object. It inherits from `BaseNode`, implements `__call__`, and carries the original function plus its metadata. That means it can take part in composition as a node, and it can also be called like a plain function; the call signature comes from the original function.
 
-So how do we chain nodes together? That brings us to composition.
+So how do we chain nodes together? That is what composition is for.
 
 ## Composition
 
-A single node cannot execute on its own. We need to compose it; composition links nodes together and defines their positional relationship. In AmritaSense, we can use the `>>` operator to define ordering between nodes, for example:
+A single node cannot run on its own. We compose it: composition links nodes together and defines their positional relationship. In AmritaSense the `>>` operator expresses that order:
 
 ```python
 compose: NodeCompose = node1 >> node2
 ```
 
-After composing, the next step is **rendering** (or “compiling”). Since `.render()` returns a new object `NodeComposeRendered`, this step should be assigned to a variable:
+Once composed, the next step is **rendering** (think of it as compiling). `.render()` returns a new object, `NodeComposeRendered`, so this step needs its own variable:
 
 ```python
 comp_rendered: NodeComposeRendered = compose.render()
 ```
 
-At this point, the preparation is complete. The next step is to run it.
+With that, the preparation is done. Next, let it run.
 
 ## Execution
 
-The rendered composition is essentially a **data container containing nodes**. Execution requires an interpreter. Here we introduce the concept of `WorkflowInterpreter`. Before that, let’s inspect its constructor:
+A rendered composition is still just a **data container holding nodes**; what actually executes it is the interpreter, `WorkflowInterpreter`. Before getting hands-on, take a look at its constructor:
 
 ```python
 def __init__(
     self,
-    node_compose: NodeComposeRendered | SelfCompileInstruction,
+    node_compose: AbstractCompose[AddressCalculator] | SelfCompileInstruction,
     object_io: SuspendObjectStream[Any] | None = None,
     *,
     exception_ignored: tuple[type[BaseException], ...] = (),
     extra_args: tuple = (),
     extra_kwargs: dict[str, Any] | None = None,
+    addr_stack: Stack[PointerVector] | None = None,
     context_stack: Stack[InterpreterContext] | None = None,
     middleware: Callable[["WorkflowInterpreter"], Awaitable[Any]] | None = None,
+    parent_interpreter: WorkflowInterpreter | None = None,
 ): ...
 ```
 
 ### Parameters before `*`
 
-- `node_compose`: the node composition, which can be `NodeComposeRendered` or `SelfCompileInstruction` (you do not need to know what self-compiled instructions are yet. We will cover them later in advanced chapters. For now, just know that `IF()`, `WHILE`, and other control flow instructions are `SelfCompileInstruction`, and they automatically expand into node compositions).
-- `object_io`: an object input/output stream used for object I/O. It provides cooperative suspend/resume and streaming capabilities to nodes at runtime.
+- `node_compose`: the composition to run. It can be an `AbstractCompose` (such as `NodeComposeRendered`) or a `SelfCompileInstruction`. You do not need to know what self-compiled instructions are yet; the advanced chapters cover them. For now, just know that control-flow instructions such as `IF()` and `WHILE` are `SelfCompileInstruction`s and expand into node compositions automatically.
+- `object_io`: the object input/output stream. It provides cooperative suspend/resume and streaming output to nodes.
 
 ### Keyword-only parameters after `*`
 
-These parameters must be passed as kwargs, not args.
+These must be passed as keywords, not positionally.
 
-- `exception_ignored`: a tuple containing exception types to ignore. Ignored exceptions will not be caught by internal exception chains and are rethrown. The default is `(InterruptNotice, BreakLoop)`.
-- `extra_args`: a tuple of extra positional arguments. These arguments are passed to internal functions by type-bound dependency injection.
-- `extra_kwargs`: a dictionary of extra keyword arguments. These are also passed by type-bound dependency injection.
-- `context_stack`: Optional pre-initialized interpreter context stack for save/restore workflows.
-- `middleware`: Optional async callable that receives the `WorkflowInterpreter` instance, allowing custom logic around every step.
+- `exception_ignored`: a tuple of exception types to ignore. They are not caught by the internal `Try`/`CATCH` chain and keep propagating upward. The signature default is `()`, but the interpreter always appends `InterruptNotice` and `BreakLoop` on top (turn that off with `__flags__.DISABLE_EXC_IGNORED`).
+- `extra_args`: extra positional arguments, injected into internal functions by matching on **type**.
+- `extra_kwargs`: extra keyword arguments, injected by matching on **parameter name**.
+- `addr_stack`: a pre-filled return address stack, usually only needed when restoring a scene or building a child interpreter.
+- `context_stack`: a pre-filled context stack, used for context save/restore.
+- `middleware`: an optional async callable that receives the current `WorkflowInterpreter`, so you can run custom logic around every step.
+- `parent_interpreter`: the parent interpreter, through which a child interpreter shares the outer state.
 
-The dependency injection details are explained in [Dependency Declaration](/guide/concepts/compose_and_exec#3.1.4-dependency-declaration) later.
+Dependency injection details live in [Dependency declaration](#dependency-declaration) below; skip it for now if you like.
 
 ### Running the workflow
 
-There are two ways to execute:
+There are two ways:
 
-1. Use the `run()` method to run the full workflow.
-2. Use `run_step_by()` as an async generator to run node by node.
+1. `run()` executes the whole workflow.
+2. `run_step_by()` runs node by node. It is an async generator: every value it yields is one execution cycle.
 
 Example:
 
 ```python
 inter = WorkflowInterpreter(...)
+
 if __name__ == "__main__":
-    inter.run()
+    asyncio.run(inter.run())
 
 
 # or:
 async def main():
     inter = WorkflowInterpreter(...)
     async for resp in inter.run_step_by():
-        # resp can actually obtain the output of each node
+        # each cycle gives you the output produced in that step
         ...
 
 
@@ -107,40 +114,46 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+Note that `run()` is a coroutine: hand it to an event loop, do not call it directly.
+
 ## Dependency declaration
 
-This is an abstract concept, but if you have used frameworks like `FastAPI` or `NoneBot2`, you will quickly understand how dependency resolution works in AmritaSense. If not, don’t worry — we will unpack it step by step.
+This concept feels abstract at first. If you have used `FastAPI` or `NoneBot2`, AmritaSense resolves dependencies in much the same way, so you can skim the buildup. If you have not, no problem — we will go through it step by step.
 
-**In short**: a node function’s parameters need values from outside. These values can be constants, outputs from other nodes, or global dependencies provided by the `WorkflowInterpreter`. AmritaSense automatically fills them based on parameter types and names.
+**In short**: a node function's parameters need values from outside. Those values can be constants, outputs of other nodes, or global dependencies provided by the `WorkflowInterpreter`. AmritaSense fills them in automatically by parameter type and name.
 
 ### What counts as a “dependency”?
 
-Suppose you have a function `my_fun` defined as:
+Suppose you have a function `my_fun`:
 
 ```python
 async def my_fun(a: int, b: int) -> int:
     return a + b
 ```
 
-This function depends on `a` and `b` and returns an integer. We call these formal parameters declarations of **dependencies**.
+This function depends on `a` and `b` and returns an integer. We call those two formal parameters declarations of **dependencies**.
 
-Dependency injection and matching can be abstractly understood as the process of dynamically binding provided values to parameters.
+Dependency injection and matching, abstractly, is the process of **binding provided values to parameters at runtime**.
+
+Next, let us look at how the values get in.
 
 ### Passing and binding arguments
 
-Arguments are passed through `extra_args` and `extra_kwargs` in the `WorkflowInterpreter` constructor. What do they do?
+Arguments come in through the `extra_args` and `extra_kwargs` parameters of the `WorkflowInterpreter` constructor. Here is the division of labour:
 
-- `extra_args`: available positional arguments are matched by **parameter type** and **function parameter type**.
-- `extra_kwargs`: available keyword arguments are matched by **parameter name** and **function parameter name**. It has higher priority than `extra_args` and does not perform type matching.
+- `extra_args`: available positional arguments, matched against parameters by **type**.
+- `extra_kwargs`: available keyword arguments, matched against parameters by **name**. A name hit is injected directly and **is not type-checked**.
+
+Precedence: a name hit wins. If the parameter name is present in `extra_kwargs`, that value is used and type matching never runs.
 
 ::: tip
-If any parameter fails to resolve during execution, the workflow will terminate.
+If any parameter fails to resolve, that step stops and the workflow halts. You can catch it with `Try`/`CATCH` on `DependsInjectFailed`; dependencies declared as `Depends(f, optional=True)` may resolve to `None` and are not affected by this rule.
 :::
 
-This may still feel abstract, so here is an example:
+Rules alone stay abstract, so here is an example:
 
 ```python
-# assume you have a tuple a and a dict b
+# assume you have a positional tuple a and a keyword dict b
 a = (MyType(), MyOtherType())
 b = {"arg": MyOtherType()}
 
@@ -155,12 +168,12 @@ interpreter = WorkflowInterpreter(my_func.as_compose(), extra_args=a, extra_kwar
 ...
 ```
 
-In this example, `extra_kwargs` is tried first, but `b["arg"]` has type `MyOtherType` which does not match the signature's `MyType`. Matching then falls back to `extra_args` and scans in order, skipping the first mismatch and finding the first `MyType` instance. If no match is found, an error is raised.
+This runs, but what gets injected is `MyOtherType()` — the key in `b` happens to be named `arg`, so the name match succeeds. Name matching does not look at types, so a mismatch only surfaces later, when the function actually uses the value. If you want type matching to apply, avoid a same-named key, or pass only `extra_args`.
 
-Let’s look at a second example:
+Now the second example:
 
 ```python
-# assume you have a tuple a and a dict b
+# assume you have a positional tuple a and a keyword dict b
 a = (MyOtherType(),)
 b = {"other_arg": MyType()}
 
@@ -175,8 +188,8 @@ interpreter = WorkflowInterpreter(my_func.as_compose(), extra_args=a, extra_kwar
 ...
 ```
 
-This program will raise an error because `extra_kwargs` cannot be matched by type, and `extra_args` does not contain a value of the same type.
+This one raises: the key in `b` is `other_arg`, which does not match the parameter `arg`, so resolution falls back to `extra_args` and looks for a matching type — but `a` only holds a `MyOtherType`, which does not match either.
 
 ::: warning
-Note that function signatures cannot use `*args` or `**kwargs`, because those parameters cannot be matched. Also, parameters injected via `extra_args` **must** declare a type in the formal parameters, otherwise an error will occur.
+Function signatures cannot use `*args` or `**kwargs`; those parameters cannot be matched. Also, anything injected via `extra_args` **must** declare a type on the parameter, otherwise resolution fails with an error.
 :::

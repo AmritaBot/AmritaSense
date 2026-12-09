@@ -1,5 +1,7 @@
 # Getting Started
 
+This chapter does one thing: get the environment ready and run your first workflow. When you are done, start with the minimal example, then come back to Composition & Execution for the details.
+
 ## Environment Setup
 
 ### System requirements
