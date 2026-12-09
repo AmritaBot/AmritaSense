@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import inspect
+import weakref
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping
 from contextlib import (
@@ -182,6 +183,55 @@ def detect_generator_kind(call: Callable[..., Any]) -> Literal["sync", "async"] 
     return None
 
 
+class _MissingResolved:
+    """Marker returned when a dependency could not be resolved.
+
+    A plain `None` cannot carry that meaning here: providers are allowed to
+    return `None` (that is what `Depends(optional=True)` is for), so a failed
+    resolution needs a value of its own.
+    """
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return "<dependency not resolved>"
+
+
+MISSING: Any = _MissingResolved()
+
+
+class _GuardedContextManager(AbstractAsyncContextManager[Any]):
+    """Holds a concurrency permit for the whole lifetime of a generator provider.
+
+    Entering takes the permit and leaving releases it, so a `yield` dependency
+    keeps counting against `max_concurrency` until its teardown has run.  The
+    wrapper is only built on a cache miss, so reusing an already-created value
+    never takes a second permit.
+    """
+
+    __slots__ = ("_cm", "_sem")
+
+    def __init__(
+        self, sem: asyncio.Semaphore, cm: AbstractAsyncContextManager[Any]
+    ) -> None:
+        self._sem = sem
+        self._cm = cm
+
+    async def __aenter__(self) -> Any:
+        await self._sem.acquire()
+        try:
+            return await self._cm.__aenter__()
+        except BaseException:
+            self._sem.release()
+            raise
+
+    async def __aexit__(self, *exc_info: object) -> Any:
+        try:
+            return await self._cm.__aexit__(*exc_info)
+        finally:
+            self._sem.release()
+
+
 class DependsFactory(Generic[T]):
     """Dependency factory class.
 
@@ -196,7 +246,16 @@ class DependsFactory(Generic[T]):
     _sign: DependencyMeta
     __cacheable: bool
 
-    __slots__ = ("__cacheable", "_depency_func", "_sign", "generator_kind", "scope")
+    __slots__ = (
+        "__cacheable",
+        "_depency_func",
+        "_sems",
+        "_sign",
+        "generator_kind",
+        "max_concurrency",
+        "optional",
+        "scope",
+    )
 
     # Protocol marker read by DI; a wrapper only has to forward it.
     __amrita_sense_dependency__ = True
@@ -222,9 +281,25 @@ class DependsFactory(Generic[T]):
         cacheable: bool = False,
         *,
         scope: Scope | str | None = None,
+        optional: bool = False,
+        max_concurrency: int | None = None,
     ):
+        if max_concurrency is not None and (
+            isinstance(max_concurrency, bool)
+            or not isinstance(max_concurrency, int)
+            or max_concurrency < 1
+        ):
+            raise DependsDeclarationError(
+                f"`max_concurrency` of {_callable_name(depency)!r} must be a "
+                f"positive integer or None, got {max_concurrency!r}."
+            )
         self._depency_func = depency
         self.__cacheable = cacheable
+        self.optional = optional
+        self.max_concurrency = max_concurrency
+        self._sems: weakref.WeakKeyDictionary[Any, asyncio.Semaphore] = (
+            weakref.WeakKeyDictionary()
+        )
         self._sign = sign_func(self._depency_func)
         self.generator_kind = detect_generator_kind(self._depency_func)
         if self.generator_kind is None and scope is not None:
@@ -234,6 +309,27 @@ class DependsFactory(Generic[T]):
                 "`use_cache=True` to reuse its value instead."
             )
         self.scope: Scope | None = Scope(scope) if scope is not None else None
+
+    def _semaphore(self) -> asyncio.Semaphore | None:
+        """Semaphore for this declaration, one per running event loop.
+
+        The limit belongs to the `Depends` object, not to the provider: two
+        declarations of the same function each get their own semaphore, and
+        the same declaration reused across loops gets one per loop.  A
+        semaphore is bound to the loop that first awaited it, which is why the
+        cache is keyed by loop.
+        """
+        if self.max_concurrency is None:
+            return None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+        sem = self._sems.get(loop)
+        if sem is None:
+            sem = asyncio.Semaphore(self.max_concurrency)
+            self._sems[loop] = sem
+        return sem
 
     def make_context_manager(
         self, values: dict[str, Any]
@@ -261,8 +357,8 @@ class DependsFactory(Generic[T]):
         store: DependencyStore | None,
         lifecycles: Mapping[Scope, LifecycleScope] | None,
         default_scope: Scope | None,
-    ) -> dict[str, Any] | None:
-        """Resolve this factory's own parameters, or `None` when it fails.
+    ) -> dict[str, Any] | _MissingResolved:
+        """Resolve this factory's own parameters, or `MISSING` when it fails.
 
         Nested `Depends` is supported here: the sub-factories are resolved
         through the same lifecycle-aware entry point, so a nested generator
@@ -272,7 +368,7 @@ class DependsFactory(Generic[T]):
             self._sign, session_args=args, session_kwargs=kwargs
         )
         if failed is not None:
-            return None
+            return MISSING
         if dkw and not await MatcherFactory._do_runtime_resolve(
             runtime_args={},
             runtime_kwargs=dkw,
@@ -285,7 +381,7 @@ class DependsFactory(Generic[T]):
             lifecycles=lifecycles,
             default_scope=default_scope,
         ):
-            return None
+            return MISSING
         return values
 
     async def resolve(
@@ -295,7 +391,7 @@ class DependsFactory(Generic[T]):
         _lifecycles: Mapping[Scope, LifecycleScope] | None = None,
         _default_scope: Scope | None = None,
         **kwargs: Any,
-    ) -> T | None:
+    ) -> T | _MissingResolved:
         """
         Resolve dependencies for a function.
 
@@ -307,7 +403,7 @@ class DependsFactory(Generic[T]):
             **kwargs: Keyword arguments for dependency injection
 
         Returns:
-            T: The resolved dependency, or `None` when resolution failed.
+            T: The resolved dependency, or `MISSING` when resolution failed.
 
         Raises:
             DependsInjectFailed: When the provider is a generator, which can
@@ -316,14 +412,24 @@ class DependsFactory(Generic[T]):
         values = await self._resolve_kwargs(
             args, kwargs, _store, _lifecycles, _default_scope
         )
-        if values is None:
-            return None
+        if values is MISSING:
+            return MISSING
         if self.is_lifecycle:
             raise DependsInjectFailed(
                 f"{_callable_name(self._depency_func)!r} is a generator "
                 "dependency; it has to be resolved through a lifecycle scope "
                 "rather than by calling `resolve()` directly."
             )
+        sem = self._semaphore()
+        if sem is None:
+            return await self._call_provider(values)
+        # The permit covers the provider call only; a generator provider is
+        # guarded by `_GuardedContextManager` instead, where the permit has to
+        # outlive this call and follow the resource teardown.
+        async with sem:
+            return await self._call_provider(values)
+
+    async def _call_provider(self, values: dict[str, Any]) -> T:
         rs: T | Awaitable[T] = self._depency_func(**values)
         if isinstance(rs, Awaitable):
             rs = await rs
@@ -336,6 +442,8 @@ def Depends(
     scope: Scope | str | None = None,
     *,
     cacheable: bool | None = None,
+    optional: bool = False,
+    max_concurrency: int | None = None,
 ) -> Any:
     """Dependency injection decorator.
 
@@ -358,6 +466,16 @@ def Depends(
             providers.  Defaults to the widest scope available at the
             resolution site.
         cacheable: Deprecated alias of `use_cache`.
+        optional: Allow the resolved value to be `None`.  Without it a
+            provider returning `None` counts as a failed resolution and the
+            handler is skipped.  This only relaxes the value: an exception
+            raised by the provider is still propagated, never turned into
+            `None`.
+        max_concurrency: Cap how many times this declaration may be in flight
+            at once.  The limit belongs to the `Depends` object, so reuse one
+            alias to share it across handlers and declare a new `Depends()`
+            for an independent budget.  For a generator provider the permit is
+            held until its teardown runs.
 
     Returns:
         DependsFactory: A factory for dependency injection
@@ -380,12 +498,18 @@ def Depends(
             session: Session = Depends(with_session, scope="workflow"),
         ):
             ...
-        # If DependsFactory's return is None, this function won't be called.
+        # Without `optional=True`, a provider returning None skips the function.
         ```
     """
     if cacheable is not None:
         use_cache = cacheable
-    return DependsFactory[T](dependency, use_cache, scope=scope)
+    return DependsFactory[T](
+        dependency,
+        use_cache,
+        scope=scope,
+        optional=optional,
+        max_concurrency=max_concurrency,
+    )
 
 
 class FailedEnum(Enum):
@@ -482,8 +606,8 @@ class MatcherFactory:
         values = await factory._resolve_kwargs(
             tuple(session_args), session_kwargs, store, lifecycles, default_scope
         )
-        if values is None:
-            return None
+        if values is MISSING:
+            return MISSING
         scope: Scope | None = factory.scope or default_scope
         lifecycle = lifecycles.get(scope) if (lifecycles and scope) else None
         if scope is None or lifecycle is None:
@@ -498,16 +622,18 @@ class MatcherFactory:
             _fingerprint_args(tuple(session_args), session_kwargs),
             scope,
         )
+        sem = factory._semaphore()
+
+        def _cm_factory() -> AbstractAsyncContextManager[Any]:
+            cm = factory.make_context_manager(values)
+            return cm if sem is None else _GuardedContextManager(sem, cm)
+
         if scope is Scope.CALL:
             # A call scope owns a fresh value map for every call, so it *is* the cache.  Routing it through the store would hand a later call the previous call's resource.
-            return await lifecycle.acquire(
-                key, lambda: factory.make_context_manager(values)
-            )
+            return await lifecycle.acquire(key, _cm_factory)
         return await store.resolve(
             key,
-            lambda: lifecycle.acquire(
-                key, lambda: factory.make_context_manager(values)
-            ),
+            lambda: lifecycle.acquire(key, _cm_factory),
         )
 
     @staticmethod
@@ -582,7 +708,7 @@ class MatcherFactory:
                 return_exceptions=True,
             )
             excs: list[Exception] = []
-            for (idx, key, _), result in zip(plain, resolved_results):
+            for (idx, key, factory), result in zip(plain, resolved_results):
                 if isinstance(result, BaseException):
                     if not __flags__.DISABLE_EXC_IGNORED and isinstance(
                         result, exception_ignored
@@ -592,9 +718,15 @@ class MatcherFactory:
                         # `ExceptionGroup` only accepts `Exception`s, and a bare `BaseException` such as cancellation must not be folded into a group anyway.
                         raise result
                     excs.append(result)
-                elif result is None:
+                    continue
+                if result is MISSING:
+                    # `optional` relaxes the *value*, never the resolution:
+                    # a provider whose own parameters could not be filled is
+                    # still a hard failure.
                     return False
-                elif idx is not None:
+                if result is None and not factory.optional:
+                    return False
+                if idx is not None:
                     args_tmp[idx] = result
                 elif key is not None:
                     kwargs_tmp[key] = result
@@ -610,7 +742,9 @@ class MatcherFactory:
                 lifecycles,
                 default_scope,
             )
-            if value is None:
+            if value is MISSING:
+                return False
+            if value is None and not factory.optional:
                 return False
             if idx is not None:
                 args_tmp[idx] = value

@@ -84,6 +84,30 @@ def async_node(result: str = Depends(async_dependency)):
     print(f"Received: {result}")
 ```
 
+### 并发上限
+
+`Depends(f, max_concurrency=N)` 限制同一个声明同时可以有多少次调用在飞行中。
+额度属于 `Depends` 对象，而不是提供者函数：
+
+```python
+SessionDep = Depends(get_session, max_concurrency=5)  # 共用一份额度
+
+
+@Node()
+def first(session: Session = SessionDep): ...
+
+
+@Node()
+def second(session: Session = SessionDep): ...
+```
+
+在每个使用点各写一个 `Depends(get_session, max_concurrency=5)`，得到的是各自
+独立的额度，即使它们调用的是同一个提供者。额度按事件循环分别记录，不同循环
+之间不共享。
+
+对普通提供者，许可只覆盖调用本身；对生成器提供者，许可会一直持有到资源清理
+执行完毕，也就是说 `yield` 依赖在整个作用域内都占着它的名额。
+
 ## 事件与钩子集成
 
 AmritaSense 对节点和事件处理器使用相同的依赖匹配机制。这意味着事件回调也可以声明 `Depends(...)` 依赖项，运行时在调用回调前会解析这些依赖。
@@ -101,7 +125,7 @@ async def on_event(event: Any, pc: WorkflowInterpreter = Depends(POINTER_DEPENDS
 
 ## 关键行为：返回 None 将直接“炸掉”工作流
 
-依赖注入系统有一个重要的行为特性：**如果依赖提供者函数返回 `None`，整个工作流将被终止**。
+依赖注入系统有一个重要的行为特性：**如果依赖提供者函数返回 `None`，整个工作流将被终止**，除非该声明使用 `Depends(f, optional=True)` 显式放宽。
 
 这个设计决策基于以下考虑：
 
@@ -111,7 +135,22 @@ async def on_event(event: Any, pc: WorkflowInterpreter = Depends(POINTER_DEPENDS
 
 ### 处理可选依赖
 
-如果某个依赖可能是可选的（即允许为 `None`），应该使用以下模式：
+如果参数的合法取值就是 `None`，直接声明即可：
+
+```python
+def get_maybe_value() -> str | None:
+    return None if some_condition else "value"
+
+
+@Node()
+def safe_node(value: str | None = Depends(get_maybe_value, optional=True)):
+    ...
+```
+
+`optional=True` 放宽的是**返回值**，不是解析过程：提供者抛出的异常、或它自己
+的参数无法补齐，依旧按原样失败。
+
+当"缺失"必须与"解析结果是 `None`"区分开时，把值包一层，并保持 `optional=False`：
 
 ```python
 def optional_dependency():
@@ -125,21 +164,6 @@ def optional_dependency():
 class OptionalValue:
     def __init__(self, value):
         self.value = value
-```
-
-或者在节点函数内部处理条件逻辑，而不是依赖注入层：
-
-```python
-def get_maybe_value():
-    if some_condition:
-        return "value"
-    return "default_value"  # 不返回 None
-
-
-@Node()
-def safe_node(value: str = Depends(get_maybe_value)):
-    # value 永远不会是 None
-    pass
 ```
 
 ### 错误处理

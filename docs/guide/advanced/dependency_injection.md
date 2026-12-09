@@ -84,6 +84,32 @@ def async_node(result: str = Depends(async_dependency)):
     print(f"Received: {result}")
 ```
 
+### Concurrency limits
+
+`Depends(f, max_concurrency=N)` caps how many times that declaration may be in
+flight at once. The budget belongs to the `Depends` object, not to the provider:
+
+```python
+SessionDep = Depends(get_session, max_concurrency=5)  # one shared budget
+
+
+@Node()
+def first(session: Session = SessionDep): ...
+
+
+@Node()
+def second(session: Session = SessionDep): ...
+```
+
+Declaring a fresh `Depends(get_session, max_concurrency=5)` at each site gives
+each declaration an independent budget, even though they call the same
+provider. The limit is tracked per event loop, so separate loops do not share
+it.
+
+For a plain provider the permit covers the call itself. For a generator
+provider it is held until the resource teardown runs, so a `yield` dependency
+keeps occupying its slot for the whole scope.
+
 ## Event and hook integration
 
 AmritaSense uses the same dependency matcher for workflow nodes and hook/event handlers. That means event listener callbacks can also declare `Depends(...)` dependencies, and the runtime will resolve them before invoking the callback. This makes it possible to share the same dependency provider functions across normal nodes and external hooks.
@@ -101,7 +127,7 @@ The event/hook system resolves dependencies through the same `MatcherFactory` ma
 
 ## Important behavior: returning None terminates the workflow
 
-The dependency injection system has an important behavior: **if a dependency provider function returns `None`, the workflow terminates immediately**.
+The dependency injection system has an important behavior: **if a dependency provider function returns `None`, the workflow terminates immediately**, unless the declaration opts out with `Depends(f, optional=True)`.
 
 This design decision is based on:
 
@@ -111,7 +137,24 @@ This design decision is based on:
 
 ### Handling optional dependencies
 
-If a dependency can legitimately be absent, use a pattern like:
+If `None` is a legitimate value for the parameter, declare it:
+
+```python
+def get_maybe_value() -> str | None:
+    return None if some_condition else "value"
+
+
+@Node()
+def safe_node(value: str | None = Depends(get_maybe_value, optional=True)):
+    ...
+```
+
+`optional=True` relaxes the **value**, not the resolution: a provider that
+raises, or one whose own parameters cannot be filled, still fails exactly as it
+does without the flag.
+
+When "absent" has to stay distinguishable from "resolved to `None`", wrap the
+value and keep `optional=False`:
 
 ```python
 def optional_dependency():
@@ -124,20 +167,6 @@ def optional_dependency():
 class OptionalValue:
     def __init__(self, value):
         self.value = value
-```
-
-Or handle the conditional inside the node function instead of at the injection layer:
-
-```python
-def get_maybe_value():
-    if some_condition:
-        return "value"
-    return "default_value"
-
-
-@Node()
-def safe_node(value: str = Depends(get_maybe_value)):
-    pass
 ```
 
 ### Error handling
