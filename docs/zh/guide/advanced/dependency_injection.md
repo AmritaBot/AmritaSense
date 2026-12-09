@@ -86,7 +86,7 @@ def async_node(result: str = Depends(async_dependency)):
 
 ### 并发上限
 
-`Depends(f, max_concurrency=N)` 限制同一个声明同时可以有多少次调用在飞行中。
+`Depends(f, max_concurrency=N)` 限制同一个声明同一时间最多允许多少次调用在进行中。
 额度属于 `Depends` 对象，而不是提供者函数：
 
 ```python
