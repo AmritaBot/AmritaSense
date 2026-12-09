@@ -92,7 +92,7 @@ Interpreters form a tree: a top-level interpreter may have child interpreters cr
 
 `_di_cache: DICache` — Internal DI result cache. Stores `(static_kwargs, non_cacheable_factories)` keyed by `hash((id(node.func), args_hash))` (the pointer position is not part of the key). The payload is an `LRUCache` with max 2048 entries. See `args_hash` and `args_hash_trustable` for cache invalidation.
 
-`args_hash_trustable: bool` (read-only) — A cache-validity gate: returns `True` if the cached args hash is known to be valid. Set to `False` whenever `_ava_args` or `_ava_kwargs` are modified. Call `rehash_args()` to restore trust. While `False`, the LRU payload is neither read nor written.
+`args_hash_trustable: bool` (read-only) — A marker for whether the cache can still be trusted: returns `True` if the cached args hash is known to be valid. Set to `False` whenever `_ava_args` or `_ava_kwargs` are modified. Call `rehash_args()` to restore trust. While `False`, the LRU payload is neither read nor written.
 
 `args_hash: int` (read-only) — Returns the current args hash used as part of the DI cache key. Computed by `_fingerprint_args()`.
 

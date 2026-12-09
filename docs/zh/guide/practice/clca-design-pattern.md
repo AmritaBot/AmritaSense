@@ -111,7 +111,7 @@ class Signal:
             await fut
         finally:
             if is_allocator:
-                async with self._lock:  # 醒来后，在锁内安全地清理现场
+                async with self._lock:  # 醒来后，在锁内安全地清理状态
                     if (
                         self._shared_future is shared_fut
                     ):  # 防止清理下一个挂起周期的 Future
@@ -126,7 +126,7 @@ class Signal:
 
 ### 关键点解析
 
-- **分配者与等待者**：首个调用 `wait()` 的协程创建共享 `Future` 并在唤醒后负责清理现场；后续协程通过 `add_done_callback` 绑定到同一个共享 `Future`。锁内的 `await asyncio.sleep(0)` 确保回调在退出锁之后安全挂载。
+- **分配者与等待者**：首个调用 `wait()` 的协程创建共享 `Future` 并在唤醒后负责清理状态；后续协程通过 `add_done_callback` 绑定到同一个共享 `Future`。锁内的 `await asyncio.sleep(0)` 确保回调在退出锁之后安全挂载。
 - **一次唤醒全部**：`signal()` 完成共享 `Future`，触发所有已注册的回调，全部等待者同时被唤醒。
 - **跨循环安全**：`aiologic.Lock` 保护所有共享状态的读写，每个协程最终 `await` 的是自己所在事件循环内的 `Future`，天然避免了跨循环等待问题。
 

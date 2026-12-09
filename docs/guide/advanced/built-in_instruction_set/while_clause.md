@@ -135,9 +135,11 @@ retry = DO(fetch).WHILE(has_more)
 
 ## Squashed Loop Mode
 
+You might wonder why there is a second mode at all when stepping already works. The answer is that every step goes through the full scheduling loop, and in a hot loop that cost multiplies.
+
 By default, `WHILE` and `DO-WHILE` loops use a **stepping** execution model: the interpreter advances through `WhileNode`/`DONode` → condition → action → `CheckUpNode`/`DowhileNode` one node at a time, with each step going through the full `run_step_by()` cycle (pointer advance, lock acquire/release, jump operations).
 
-Setting `__flags__.SQUASHED_LOOP = True` switches to **squashed** execution: the entire loop runs as a native Python `while` loop inside a single interpreter step.
+Setting `__flags__.SQUASHED_LOOP = True` switches to **squashed** execution. Put simply, instead of stepping node by node, the whole loop runs as one native Python `while` loop inside a single interpreter step.
 
 ### How it works
 

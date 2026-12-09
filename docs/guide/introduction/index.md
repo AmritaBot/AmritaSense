@@ -1,5 +1,7 @@
 # Introduction
 
+Spend two minutes here to see what this is and which problem it solves. The feature list reads much more easily afterwards.
+
 ## Project Overview
 
 ### What is AmritaSense?

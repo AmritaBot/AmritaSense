@@ -51,7 +51,7 @@ def __init__(
 
 ### Panic / Recover
 
-当未处理异常从主执行循环逃逸时，解释器进入 **panic** 状态：保留异常（`_panic_exc`）、当前指针位置和所有调用栈，以便检查崩溃现场，并可恢复执行。
+当未处理异常从主执行循环逃逸时，解释器进入 **panic** 状态：保留异常（`_panic_exc`）、当前指针位置和所有调用栈，以便检查崩溃状态，并可恢复执行。
 
 这与 `Try`/`CATCH` 机制有明确分工：
 
@@ -59,7 +59,7 @@ def __init__(
 | ------------ | -------------------------- | --------------------------------------------- |
 | **范围**     | 局部、可控的正常业务异常   | 全局、不可预料的意外崩溃                      |
 | **开销**     | 低（指令级拦截）           | 高（保留完整解释器状态）                      |
-| **崩溃后**   | CATCH 块处理，继续执行     | 解释器 Dump，保留崩溃现场                     |
+| **崩溃后**   | CATCH 块处理，继续执行     | 解释器 Dump，保留崩溃状态                     |
 | **恢复**     | CATCH 内自动完成           | 再次调用 `run()` / `run_step_by()` 从断点继续 |
 | **适用场景** | 节点级重试、降级、事务回滚 | 调试、审计、崩溃后续跑                        |
 
@@ -103,7 +103,7 @@ def __init__(
 
 `_di_cache: DICache`— 内部 DI 结果缓存。以 `hash((id(node.func), args_hash))` 为键存储 `(static_kwargs, non_cacheable_factories)`（指针位置不参与键）。载体为 `LRUCache`，最大 2048 条。缓存失效见 `args_hash` 和 `args_hash_trustable`。
 
-`args_hash_trustable: bool`（只读）— 缓存有效性门闩：若缓存的参数哈希已知有效，返回 `True`。修改 `_ava_args` 或 `_ava_kwargs` 时自动置为 `False`。调用 `rehash_args()` 恢复信任。为 `False` 期间，LRU payload 既不被读取也不被写入。
+`args_hash_trustable: bool`（只读）— 缓存是否仍然可信的标记：若缓存的参数哈希已知有效，返回 `True`。修改 `_ava_args` 或 `_ava_kwargs` 时自动置为 `False`。调用 `rehash_args()` 恢复信任。为 `False` 期间，LRU payload 既不被读取也不被写入。
 
 `args_hash: int`（只读）— 返回当前参数哈希，用作 DI 缓存键的一部分。由 `_fingerprint_args()` 计算。
 

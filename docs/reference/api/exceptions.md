@@ -63,7 +63,7 @@ class NullPointerException(Exception):
 
 **Relationship with alias validation**
 
-`NullPointerException` is the fallback exception for runtime address failures. In practice, when using `ALIAS` + `JMP`/`INVOKE` for normal addressing, typos are caught at compile time during `_post_compile` with correction suggestions. Only raw `list[int]` addresses that are invalid at runtime will raise this exception.
+`NullPointerException` is the exception raised by default when a runtime address fails. In practice, when using `ALIAS` + `JMP`/`INVOKE` for normal addressing, typos are caught at compile time during `_post_compile` with correction suggestions. Only raw `list[int]` addresses that are invalid at runtime will raise this exception.
 
 ## BreakLoop
 

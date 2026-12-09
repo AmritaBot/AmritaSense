@@ -437,7 +437,7 @@ AmritaSense's Panic/Recover mechanism is one of the debugger's core capabilities
 
 ### What it solves
 
-A panic normally propagates straight out of `run()`: the `finally` block clears `_waiter_fut`, stores the exception in `_panic_exc`, and hands control back to the caller. The scene is actually still intact — pointer parked on the failing node, return stack untouched, context stack preserved — but by the time you get back to a prompt, all that is usually left is a traceback.
+A panic normally propagates straight out of `run()`: the `finally` block clears `_waiter_fut`, stores the exception in `_panic_exc`, and hands control back to the caller. The interpreter state is actually still intact — pointer parked on the failing node, return stack untouched, context stack preserved — but by the time you get back to a prompt, all that is usually left is a traceback.
 
 This flag keeps the few seconds before the re-raise for you.
 
@@ -468,7 +468,7 @@ SDB_REPL_TIMEOUT=300 # seconds without input before returning; 0 disables
 
 `SDB_REPL_DISABLE` always beats `SDB_REPL_FORCE`: an environment that explicitly turned rescue off must not be re-opened by a leftover FORCE.
 
-**Either way the exception type is never rewritten.** Rescue preserves the scene; it does not swallow the failure. `q` re-raises the original exception unchanged, so upstream `except RuntimeError` handlers keep working.
+**Either way the exception type is never rewritten.** Rescue preserves that state; it does not swallow the failure. `q` re-raises the original exception unchanged, so upstream `except RuntimeError` handlers keep working.
 
 ### Commands
 
@@ -493,7 +493,7 @@ SDB_REPL_TIMEOUT=300 # seconds without input before returning; 0 disables
 | `undo` | | Restore debugger state (pc / return stack / flags / panic) — no business rollback |
 | `python [code]` | `py` | Embedded Python console |
 | `quit` | `q` | Leave and re-raise the original panic |
-| `kill` | `k` | Abandon the scene and close the workflow scope |
+| `kill` | `k` | Abandon the current state and close the workflow scope |
 | `suppress [continue]` | `pass` | Swallow the panic: without an argument `run()` returns normally; with `continue` it advances past the failing node and finishes the rest first |
 | `help [cmd]` | `h`, `?` | Help |
 
@@ -571,7 +571,7 @@ On the way out, edited `pc` / `flags` / `exc` values are validated and written b
 
 - **Never swallows by default**: `q`, `k` and EOF all re-raise the original exception. The one exception is an explicit `suppress` — `run()` returns normally, but a `logger.warning` is written, `inter.get_exception()` still holds the error, and `inter.panic_suppressed` becomes true. Both `kill` and `suppress` call `_close_workflow_scope()`, because the scope is deliberately left open across a panic.
 - **Never blocks a headless process**: no terminal means raise immediately. A crash must not become a hang.
-- **Nested panics only refresh**: a second panic inside the session updates the report and redraws the scene instead of stacking another REPL.
+- **Nested panics only refresh**: a second panic inside the session updates the report and redraws the state instead of stacking another REPL.
 - **One driver at a time**: `s`/`n`/`fin`/`c`/`u` and `await step_async` inside `py` share a token; the second command is refused rather than racing the pointer.
 - **`py` is not a sandbox**: holding `inter` is holding a process handle. It is only enabled on a local TTY — never wire it to a network or message channel.
 - **Ctrl-C has two phases**: while a command runs it cancels that command; while a line is being typed it cannot interrupt the blocking read (readline on a non-main thread receives no signal), so the line is submitted first and `[interrupted]` explains that the keypress did nothing.

@@ -1,5 +1,7 @@
 # Unsafe Features
 
+If you just want a workflow to run, you can skip this page: the defaults below are the right ones. Before touching any of them, read [Composition & Execution](/guide/concepts/compose_and_exec) and [Execution & Interrupt](/guide/concepts/exec_and_interrupt) first, so you know which layer you are changing.
+
 The `amrita_sense._unsafe` module exposes internal engine switches that alter low-level framework behavior. These switches are **not** meant for casual use — they are implementation details surfaced for rare edge cases where the default behavior is insufficient.
 
 ::: warning
@@ -160,7 +162,7 @@ Several built-in instructions and the matcher system read flags at key decision 
 | `DISABLE_EXC_IGNORED`       | `False` | Disable automatic exception penetration   |
 | `NO_DEPENDENCY_META_CACHE`  | `False` | Re-resolve dependency metadata each call  |
 | `NO_SHARED_MIDDLEWARE`      | `False` | Don't inherit parent middleware in forks  |
-| `SQUASHED_LOOP`             | `False` | Squash while/do-while into native loops   |
+| `SQUASHED_LOOP`             | `False` | Run while/do-while as native loops   |
 | `WORKFLOW_DI_NO_CACHE`      | `False` | Disable DI result caching (repeatable)    |
 | `WORKFLOW_DI_PRELOAD_CACHE` | `False` | Pre-resolve DI for all nodes at startup   |
 | `WORKFLOW_DI_PRELOAD_BATCH` | `10`    | Batch size for DI preloading (repeatable) |

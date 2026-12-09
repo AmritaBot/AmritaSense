@@ -137,15 +137,17 @@ retry = DO(fetch).WHILE(has_more)
 
 ## Squashed Loop 模式
 
+你可能会问：既然已经能一个节点一个节点地走，为什么还要另一种模式？因为每走一步都要经过完整的调度循环，在热循环里这些开销会成倍放大。
+
 默认情况下，`WHILE` 和 `DO-WHILE` 循环使用**步进式**执行模型：解释器逐节点推进 `WhileNode`/`DONode` → condition → action → `CheckUpNode`/`DowhileNode`，每一步都经过完整的 `run_step_by()` 循环（指针推进、锁获取/释放、跳转操作）。
 
-设置 `__flags__.SQUASHED_LOOP = True` 切换到**压扁式**执行：整个循环在单个解释器步骤内作为一个原生 Python `while` 循环运行。
+设置 `__flags__.SQUASHED_LOOP = True` 就切到**展平式**执行。说白了，不再一个节点一个节点地走，而是把整个循环一次性交给原生 Python 的 `while` 跑完。
 
 ### 工作原理
 
-在压扁模式下，`WhileNode._while_worker()` 和 `DONode._do_worker()` 被替换为等价逻辑：
+在展平模式下，`WhileNode._while_worker()` 和 `DONode._do_worker()` 被替换为等价逻辑：
 
-**WHILE 压扁后：**
+**WHILE 展平后：**
 
 ```python
 while await pc.call_offset(self._condi_offset):
@@ -155,7 +157,7 @@ while await pc.call_offset(self._condi_offset):
 pc.jump_near(self._else_addr)
 ```
 
-**DO-WHILE 压扁后：**
+**DO-WHILE 展平后：**
 
 ```python
 try:
@@ -171,7 +173,7 @@ except BreakLoop:
 
 ### 对比
 
-| 方面         | 正常（步进式）                          | 压扁式                                |
+| 方面         | 正常（步进式）                          | 展平式                                |
 | ------------ | --------------------------------------- | ------------------------------------- |
 | **指针操作** | 每次迭代多次（进入、退出、跳转）        | 每次迭代一次（body 的 `call_offset`） |
 | **锁获取**   | 每个子步骤一次（condition、body、jump） | 整个循环一次                          |
@@ -184,11 +186,11 @@ except BreakLoop:
 | 场景                             | 推荐模式   |
 | -------------------------------- | ---------- |
 | 需要在循环步内进行精确的外部中断 | **正常**   |
-| 具有大量迭代的热内层循环         | **压扁式** |
+| 具有大量迭代的热内层循环         | **展平式** |
 | 与循环外部的 `JMP` 跳转兼容      | **正常**   |
-| 紧循环的最大吞吐量               | **压扁式** |
+| 紧循环的最大吞吐量               | **展平式** |
 
-> **注意**：在压扁模式下，`jump_marked` 会在每次 body 执行后检查。这意味着通过 `JMP` 或 `INVOKE` 设置跳转标记的跳转仍然被支持——循环会中断，跳转目标在下一步执行。但是，`InterruptNotice` 和通过 `object_io` 的外部中断只能在 `call_offset` 边界注入，不能在循环子步骤之间。
+> **注意**：在展平模式下，`jump_marked` 会在每次 body 执行后检查。这意味着通过 `JMP` 或 `INVOKE` 设置跳转标记的跳转仍然被支持——循环会中断，跳转目标在下一步执行。但是，`InterruptNotice` 和通过 `object_io` 的外部中断只能在 `call_offset` 边界注入，不能在循环子步骤之间。
 
 ## 何时用 WHILE，何时用 DO-WHILE
 

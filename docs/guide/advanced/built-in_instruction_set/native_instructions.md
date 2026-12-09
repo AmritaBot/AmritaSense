@@ -19,7 +19,7 @@ Loop bodies always end with `CONTINUE()` (auto-appended by the compiler) which p
 
 | Instruction    | Purpose                                           | Auto-inserted?       |
 | -------------- | ------------------------------------------------- | -------------------- |
-| `CONTINUE()`   | End current iteration, jump to loop head          | ✅ compiler fallback |
+| `CONTINUE()`   | End current iteration, jump to loop head          | ✅ added by the compiler |
 | `BREAK_LOOP()` | Terminate the loop (pop stack + jump to sentinel) | ❌ manual only       |
 
 The key difference: `CONTINUE()` pops the stack and jumps back to the loop head (the loop continues with the next iteration), while `BREAK_LOOP()` pops the stack and jumps directly to the loop's sentinel `NOP`, cleanly ending the loop. Both target positions are configured at compile time by the enclosing loop's `extract()` via the DFS scanner `_configure_loop_control_nodes()` — never by hand.

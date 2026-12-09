@@ -132,7 +132,7 @@ alias2vector_map = {
 }
 ```
 
-Here lies a trap: **absolute addresses inside a DLL are unreliable** — after a rebase the same absolute address may point to a completely different node, so do not hard-code absolute addresses at runtime, or undefined consequences may follow.
+One easy-to-miss point: **absolute addresses inside a DLL are unreliable** — after a rebase the same absolute address may point to a completely different node, so do not hard-code absolute addresses at runtime, or undefined consequences may follow.
 
 Conversely, the following reference styles are safe:
 

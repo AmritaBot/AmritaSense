@@ -63,7 +63,7 @@ class NullPointerException(Exception):
 
 **与别名校验的关系**
 
-`NullPointerException` 是运行时地址失效时的兜底异常。在实际使用中，如果通过 `ALIAS` + `JMP`/`INVOKE` 正常寻址，拼写错误会在编译期的 `_post_compile` 阶段被拦截并提供纠错建议。裸地址 `list[int]` 直接使用时，若地址无效才会在运行时抛出此异常。
+`NullPointerException` 是运行时地址失效时默认抛出的异常。在实际使用中，如果通过 `ALIAS` + `JMP`/`INVOKE` 正常寻址，拼写错误会在编译期的 `_post_compile` 阶段被拦截并提供纠错建议。裸地址 `list[int]` 直接使用时，若地址无效才会在运行时抛出此异常。
 
 ## BreakLoop
 
