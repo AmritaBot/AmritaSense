@@ -14,7 +14,7 @@ from contextlib import (
 )
 from enum import Enum
 from threading import Lock
-from types import FrameType
+from types import FrameType, TracebackType
 from typing import (
     Any,
     ClassVar,
@@ -225,9 +225,14 @@ class _GuardedContextManager(AbstractAsyncContextManager[Any]):
             self._sem.release()
             raise
 
-    async def __aexit__(self, *exc_info: object) -> Any:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> Any:
         try:
-            return await self._cm.__aexit__(*exc_info)
+            return await self._cm.__aexit__(exc_type, exc_value, traceback)
         finally:
             self._sem.release()
 
@@ -414,6 +419,7 @@ class DependsFactory(Generic[T]):
         )
         if values is MISSING:
             return MISSING
+        resolved = cast(dict[str, Any], values)
         if self.is_lifecycle:
             raise DependsInjectFailed(
                 f"{_callable_name(self._depency_func)!r} is a generator "
@@ -422,17 +428,17 @@ class DependsFactory(Generic[T]):
             )
         sem = self._semaphore()
         if sem is None:
-            return await self._call_provider(values)
+            return await self._call_provider(resolved)
         # The permit covers the provider call only; a generator provider is
         # guarded by `_GuardedContextManager` instead, where the permit has to
         # outlive this call and follow the resource teardown.
         async with sem:
-            return await self._call_provider(values)
+            return await self._call_provider(resolved)
 
     async def _call_provider(self, values: dict[str, Any]) -> T:
         rs: T | Awaitable[T] = self._depency_func(**values)
         if isinstance(rs, Awaitable):
-            rs = await rs
+            return cast(T, await rs)
         return rs
 
 
@@ -608,6 +614,7 @@ class MatcherFactory:
         )
         if values is MISSING:
             return MISSING
+        resolved = cast(dict[str, Any], values)
         scope: Scope | None = factory.scope or default_scope
         lifecycle = lifecycles.get(scope) if (lifecycles and scope) else None
         if scope is None or lifecycle is None:
@@ -625,7 +632,7 @@ class MatcherFactory:
         sem = factory._semaphore()
 
         def _cm_factory() -> AbstractAsyncContextManager[Any]:
-            cm = factory.make_context_manager(values)
+            cm = factory.make_context_manager(resolved)
             return cm if sem is None else _GuardedContextManager(sem, cm)
 
         if scope is Scope.CALL:
