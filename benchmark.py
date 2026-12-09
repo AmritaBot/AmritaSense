@@ -152,11 +152,14 @@ def benchmark(func: Callable[[], Result]) -> Callable[[], Result]:
     return func
 
 
-def _prewarm():
-    print("Pre-warming...")
+def _prewarm(verbose: bool = True):
+    """Touch the math module a few times before timing; quiet runs stay quiet."""
+    if verbose:
+        print("Pre-warming...")
     for i in range(PREWARM):
         math.sqrt(12345.6789 + i)
-    print("Done.")
+    if verbose:
+        print("Done.")
 
 
 def invoke(
@@ -170,7 +173,7 @@ def invoke(
     carrying its raw samples plus the mean / standard deviation.
     If *verbose* is True, per-run timings and the final report are printed.
     """
-    _prewarm()
+    _prewarm(verbose)
     if verbose:
         print(f"Python {sys.version}")
         print(f"Runs per scenario: {runs}\n")
@@ -1412,15 +1415,21 @@ def main(argv: list[str] | None = None) -> int:
         # `--quiet` drops the per-run chatter, not the results.
         report(results)
 
+    # `--quiet` promises table-only stdout, so artifact confirmations are skipped
+    # as well; the files are still written.
+    quiet = args.quiet
     if not args.no_json:
         to_json(results, args.json_path)
-        print(f"\nJSON written to {args.json_path}")
+        if not quiet:
+            print(f"\nJSON written to {args.json_path}")
     if not args.no_junit:
         to_junit(results, args.junit_path)
-        print(f"JUnit XML written to {args.junit_path}")
+        if not quiet:
+            print(f"JUnit XML written to {args.junit_path}")
     if not args.no_summary:
         to_summary(results, args.summary_path)
-        print(f"Markdown summary written to {args.summary_path}")
+        if not quiet:
+            print(f"Markdown summary written to {args.summary_path}")
 
     return 0
 
