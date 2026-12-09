@@ -1,7 +1,14 @@
+> **Now you at:** [English](README.md) | [简体中文](README.ZHCN.MD)
+
 <center>
 <img src="./docs/public/Amrita.png" alt="Logo" width="200" height="200">
 
 <h1>AmritaSense</h1>
+
+<p>
+  <b>General-purpose orchestration &amp; control-flow engine</b><br>
+  <i>Decouple business logic from control flow. Compose, don't inherit.</i>
+</p>
 
 <p>
     <a href="https://img.shields.io/pypi/v/amrita-sense">
@@ -25,13 +32,35 @@
 
 </center>
 
-AmritaSense is a **general-purpose workflow orchestration engine** that replaces the graph model with an **instruction set architecture**—a workflow is not a diagram of nodes and edges, but a program compiled into a linear instruction stream and executed by a small virtual machine.
+Most orchestration libraries hand you a graph editor and a shared state bag. AmritaSense hands you an **instruction set**: `IF`, `WHILE`, `TRY`, `CALL`, `JMP`—compiled into addresses and executed by a program counter. Your business logic stays in ordinary functions; the control flow stops living inside your handlers.
 
-## Why AmritaSense?
+## The idea in one snippet
 
-Graph engines make you think in nodes and edges: wire up handlers, thread a state object through them, and hope the router covers every branch. AmritaSense lets you write the same orchestration the way you write code—`if`, `while`, `try`, calls and jumps—and compiles it into address arithmetic. Nothing is simulated at runtime: the interpreter walks a program counter over the instruction array, and every branch is an offset that was already computed during `render()`.
+```python
+# Graph engine: control flow lives in strings, edges and router tables.
+flow.add_node("gate", check_ready)
+flow.add_edge("gate", "ship", when="ready")
+flow.add_edge("gate", "hold", when="not_ready")
 
-Because the control flow is real, the awkward cases stop being special: breaking out of the middle of a loop, resuming a flow exactly where it stopped, entering a sub-workflow as a genuine call frame with its own dependency scope. **No per-edge scheduling, interrupt anywhere, no expressive ceiling.**
+# AmritaSense: control flow is code, and the engine compiles it to addresses.
+IF(check_ready, ship).ELSE(hold)
+```
+
+`render()` turns that `IF` into a condition node plus two conditional jumps. At runtime the interpreter does not traverse anything—it moves the program counter.
+
+| | Typical graph engine | AmritaSense |
+| --- | --- | --- |
+| Control flow | edges plus router strings | `IF` / `WHILE` / `TRY` / `JMP` compiled to offsets |
+| A branch costs | a lookup and a dispatch call | an integer jump |
+| Leaving a loop early | special node or unwound edge | `BreakLoop`, or `BREAK_LOOP()` as an instruction |
+| Sub-flow | nested node sharing the parent's state | `CALL` / `INVOKE`, a real call frame with its own dependencies |
+| Resuming | restart the node from its input | restore the pointer snapshot and continue |
+
+## What it is
+
+A workflow in AmritaSense is not a diagram. It is a program compiled into a linear instruction stream and run by a small virtual machine: a pointer vector as program counter, an explicit return-address stack, an explicit context stack. Branches are integer offsets, loops are backward jumps, calls are `CALL`/`RET`, structured errors are handler addresses. Everything is computed at compile time, so the runtime has nothing to look up.
+
+That single decision is why the awkward cases stop being special: breaking out of the middle of a loop, resuming a flow exactly where it stopped, entering a sub-workflow as a genuine call frame with its own dependency scope. **No per-edge scheduling, interrupt anywhere, no expressive ceiling.**
 
 ## Core Features
 
