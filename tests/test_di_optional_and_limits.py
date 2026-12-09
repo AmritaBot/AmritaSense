@@ -89,12 +89,18 @@ class TestOptionalValue:
         async def nothing() -> None:
             return None
 
+        async def seven() -> int:
+            return 7
+
         ok, kwargs = await _inject(
-            {"x": Depends(nothing, optional=True)},
-            session_kwargs={"y": 3},
+            {
+                "x": Depends(nothing, optional=True),
+                "y": Depends(seven),
+            },
+            session_kwargs={"z": 3},
         )
         assert ok is True
-        assert kwargs == {"x": None}
+        assert kwargs == {"x": None, "y": 7}
 
     @pytest.mark.asyncio
     async def test_factory_reports_missing_instead_of_none(self):
@@ -216,11 +222,11 @@ class TestConcurrencyLimit:
         assert events == ["open"]
         sem = dep._semaphore()
         assert sem is not None
-        assert sem.locked()
+        assert sem.value == 0
 
         await lifecycles[Scope.CALL].aclose()
         assert events == ["open", "close"]
-        assert not sem.locked()
+        assert sem.value == 1
 
     @pytest.mark.asyncio
     async def test_reused_value_does_not_take_a_second_permit(self):
@@ -236,7 +242,7 @@ class TestConcurrencyLimit:
         sem = dep._semaphore()
         assert sem is not None
         await lifecycles[Scope.DISPATCH].aclose()
-        assert not sem.locked()
+        assert sem.value == 1
 
 
 class TestLimitDeclaration:
@@ -247,6 +253,14 @@ class TestLimitDeclaration:
 
         with pytest.raises(DependsDeclarationError):
             Depends(provider, max_concurrency=bad)
+
+    @pytest.mark.parametrize("bad", ["false", 1, 0, None])
+    def test_non_bool_optional_is_rejected(self, bad: Any):
+        async def provider() -> int:
+            return 1
+
+        with pytest.raises(DependsDeclarationError):
+            Depends(provider, optional=bad)
 
     def test_limit_defaults_to_none(self):
         async def provider() -> int:

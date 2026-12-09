@@ -44,7 +44,7 @@ Trap targets must not push or pop `_ret_addr_stack` themselves: `call_sub` pops 
 
 ### Depends (Dependency Injection)
 
-A dependency injection pattern inspired by FastAPI. Nodes declare the resources they need by declaring `Depends(factory)` in their function signatures. AmritaSense's dependency resolution system supports concurrent resolution, runtime injection, and type matching. If a factory function returns `None`, the workflow will terminate immediately.
+A dependency injection pattern inspired by FastAPI. Nodes declare the resources they need by declaring `Depends(factory)` in their function signatures. AmritaSense's dependency resolution system supports concurrent resolution, runtime injection, and type matching. If a factory function returns `None`, the workflow terminates immediately, unless the declaration uses `Depends(factory, optional=True)`.
 
 ### Alias
 

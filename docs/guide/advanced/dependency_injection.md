@@ -103,12 +103,14 @@ def second(session: Session = SessionDep): ...
 
 Declaring a fresh `Depends(get_session, max_concurrency=5)` at each site gives
 each declaration an independent budget, even though they call the same
-provider. The limit is tracked per event loop, so separate loops do not share
-it.
+provider. The budget follows the declaration itself, so separate event loops
+draw from the same one instead of getting their own.
 
 For a plain provider the permit covers the call itself. For a generator
 provider it is held until the resource teardown runs, so a `yield` dependency
 keeps occupying its slot for the whole scope.
+
+That comes with a trap: an outer resolution holding the slot while an inner one waits for it leaves both stuck. Do not nest the same long-lived declaration inside itself; split separate long-lived resources into separate declarations. Note also that generator declarations sharing a provider, the same arguments and the same scope reuse one resource — only the resolution that creates it takes a slot.
 
 ## Event and hook integration
 
@@ -171,7 +173,7 @@ class OptionalValue:
 
 ### Error handling
 
-If a dependency provider returns `None`, resolving that node fails and the workflow raises a `DependsInjectFailed` (a `DependsException`). That is an ordinary exception, so a `Try`/`CATCH` block can handle it:
+If a dependency provider returns `None` and the declaration does not set `optional=True`, resolving that node fails and the workflow raises a `DependsResolveFailed` (a `DependsException`). That is an ordinary exception, so a `Try`/`CATCH` block can handle it:
 
 ```python
 def failing_dependency() -> str | None:
@@ -365,7 +367,7 @@ Both bare generator functions (`def ... yield`, `async def ... yield`) and provi
 
 Declaring a scope for a non-generator provider raises `DependsDeclarationError`. Declaring one that is not active at the resolution site raises `DependsInjectFailed`.
 
-Teardown runs in the reverse of declaration order, and it runs even when the node raises. A generator that yields `None` counts as a failed resolution — as with any other provider — but its teardown still runs.
+Teardown runs in the reverse of declaration order, and it runs even when the node raises. A generator that yields `None` counts as a failed resolution, as with any other provider, unless the declaration sets `optional=True`; its teardown still runs either way.
 
 A `"workflow"` scope is deliberately **not** closed when a run ends in a panic or a suspend: both are resumable, so resources stay alive until the interpreter is terminated. `await interpreter.terminate()` releases them and is safe to call more than once.
 

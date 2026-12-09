@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import datetime
 import inspect
-import weakref
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping
 from contextlib import (
@@ -212,13 +211,13 @@ class _GuardedContextManager(AbstractAsyncContextManager[Any]):
     __slots__ = ("_cm", "_sem")
 
     def __init__(
-        self, sem: asyncio.Semaphore, cm: AbstractAsyncContextManager[Any]
+        self, sem: aiologic.Semaphore, cm: AbstractAsyncContextManager[Any]
     ) -> None:
         self._sem = sem
         self._cm = cm
 
     async def __aenter__(self) -> Any:
-        await self._sem.acquire()
+        await self._sem.async_acquire()
         try:
             return await self._cm.__aenter__()
         except BaseException:
@@ -254,7 +253,7 @@ class DependsFactory(Generic[T]):
     __slots__ = (
         "__cacheable",
         "_depency_func",
-        "_sems",
+        "_sem",
         "_sign",
         "generator_kind",
         "max_concurrency",
@@ -300,10 +299,15 @@ class DependsFactory(Generic[T]):
             )
         self._depency_func = depency
         self.__cacheable = cacheable
+        if not isinstance(optional, bool):
+            raise DependsDeclarationError(
+                f"`optional` of {_callable_name(depency)!r} must be a bool, "
+                f"got {type(optional).__name__}."
+            )
         self.optional = optional
         self.max_concurrency = max_concurrency
-        self._sems: weakref.WeakKeyDictionary[Any, asyncio.Semaphore] = (
-            weakref.WeakKeyDictionary()
+        self._sem: aiologic.Semaphore | None = (
+            aiologic.Semaphore(max_concurrency) if max_concurrency is not None else None
         )
         self._sign = sign_func(self._depency_func)
         self.generator_kind = detect_generator_kind(self._depency_func)
@@ -315,26 +319,17 @@ class DependsFactory(Generic[T]):
             )
         self.scope: Scope | None = Scope(scope) if scope is not None else None
 
-    def _semaphore(self) -> asyncio.Semaphore | None:
-        """Semaphore for this declaration, one per running event loop.
+    def _semaphore(self) -> aiologic.Semaphore | None:
+        """Semaphore for this declaration.
 
         The limit belongs to the `Depends` object, not to the provider: two
-        declarations of the same function each get their own semaphore, and
-        the same declaration reused across loops gets one per loop.  A
-        semaphore is bound to the loop that first awaited it, which is why the
-        cache is keyed by loop.
+        declarations of the same function each get their own semaphore, while
+        one declaration keeps a single budget no matter how many event loops
+        use it.  `aiologic` primitives are loop-agnostic, so sharing across
+        loops needs no per-loop bookkeeping and cannot pin a closed loop in
+        memory.
         """
-        if self.max_concurrency is None:
-            return None
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return None
-        sem = self._sems.get(loop)
-        if sem is None:
-            sem = asyncio.Semaphore(self.max_concurrency)
-            self._sems[loop] = sem
-        return sem
+        return self._sem
 
     def make_context_manager(
         self, values: dict[str, Any]

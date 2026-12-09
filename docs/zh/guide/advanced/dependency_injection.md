@@ -102,11 +102,13 @@ def second(session: Session = SessionDep): ...
 ```
 
 在每个使用点各写一个 `Depends(get_session, max_concurrency=5)`，得到的是各自
-独立的额度，即使它们调用的是同一个提供者。额度按事件循环分别记录，不同循环
-之间不共享。
+独立的额度，即使它们调用的是同一个提供者。额度跟着声明本身走，跨事件循环共用
+同一份，不会每个循环各算一份。
 
 对普通提供者，许可只覆盖调用本身；对生成器提供者，许可会一直持有到资源清理
 执行完毕，也就是说 `yield` 依赖在整个作用域内都占着它的名额。
+
+这也带来一种要留神的情况：外层占着名额等内层解析，内层又在等这个名额，两边就卡住了。同一作用域内别嵌套解析同一个长生命周期声明；需要多个长生命周期资源时，拆成不同的声明。另外，同一个提供者、相同参数、同一个 scope 的多个生成器声明会复用同一个资源，只有真正创建它的那次占用额度。
 
 ## 事件与钩子集成
 
@@ -168,7 +170,7 @@ class OptionalValue:
 
 ### 错误处理
 
-当依赖提供者返回 `None` 时，该节点的依赖解析失败，工作流会抛出 `DependsInjectFailed`（属于 `DependsException`）。它是一个普通异常，因此可以用 `Try`/`CATCH` 捕获：
+当依赖提供者返回 `None`、且声明没有加 `optional=True` 时，该节点的依赖解析失败，工作流会抛出 `DependsResolveFailed`（属于 `DependsException`）。它是一个普通异常，因此可以用 `Try`/`CATCH` 捕获：
 
 ```python
 def failing_dependency() -> str | None:
@@ -360,7 +362,7 @@ async def handler(session: Session = Depends(get_session, scope="workflow")): ..
 
 给非生成器提供者声明 `scope` 会抛出 `DependsDeclarationError`；声明的 scope 在当前解析点不可用则抛出 `DependsInjectFailed`。
 
-清理顺序与声明顺序相反，且即使节点抛异常也会执行。生成器 `yield None` 与普通提供者返回 `None` 一样视为解析失败，但清理逻辑仍会执行。
+清理顺序与声明顺序相反，且即使节点抛异常也会执行。生成器 `yield None` 与普通提供者返回 `None` 一样视为解析失败（声明了 `optional=True` 时则当作正常值注入），清理逻辑仍会执行。
 
 当一轮运行以 panic 或挂起结束时，`"workflow"` 作用域**不会**关闭：这两种情况都可以恢复，因此资源会保留到解释器被终止。`await interpreter.terminate()` 会释放它们，且可重复调用。
 

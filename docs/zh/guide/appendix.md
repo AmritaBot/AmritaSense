@@ -44,7 +44,7 @@ trap 目标不得自行压/弹 `_ret_addr_stack`：`call_sub` 的 `pop` 是无�
 
 ### Depends（依赖注入）
 
-借鉴 FastAPI 的依赖注入模式。节点通过在函数签名中声明 `Depends(factory)` 来声明自己需要的资源。AmritaSense 的依赖解析系统支持并发解析、运行时注入和类型匹配。若工厂函数返回 `None`，工作流将直接终止。
+借鉴 FastAPI 的依赖注入模式。节点通过在函数签名中声明 `Depends(factory)` 来声明自己需要的资源。AmritaSense 的依赖解析系统支持并发解析、运行时注入和类型匹配。若工厂函数返回 `None`，工作流将直接终止——除非声明使用 `Depends(factory, optional=True)`。
 
 ### Alias（别名）
 
