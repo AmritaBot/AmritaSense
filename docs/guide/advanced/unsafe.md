@@ -160,7 +160,7 @@ Several built-in instructions and the matcher system read flags at key decision 
 | `DISABLE_EXC_IGNORED`       | `False` | Disable automatic exception penetration   |
 | `NO_DEPENDENCY_META_CACHE`  | `False` | Re-resolve dependency metadata each call  |
 | `NO_SHARED_MIDDLEWARE`      | `False` | Don't inherit parent middleware in forks  |
-| `SQUASHED_LOOP`             | `False` | Squash while/do-while into native loops   |
+| `SQUASHED_LOOP`             | `False` | Run while/do-while as native loops   |
 | `WORKFLOW_DI_NO_CACHE`      | `False` | Disable DI result caching (repeatable)    |
 | `WORKFLOW_DI_PRELOAD_CACHE` | `False` | Pre-resolve DI for all nodes at startup   |
 | `WORKFLOW_DI_PRELOAD_BATCH` | `10`    | Batch size for DI preloading (repeatable) |
