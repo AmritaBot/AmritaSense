@@ -14,6 +14,10 @@ repos:
       # `language: python` lets pre-commit build an isolated environment and
       # install ruff itself.  `language: system` with `uv run` assumed uv was
       # on PATH, which pre-commit.ci's runner image does not provide.
+      #
+      # The pin below and the dev extra in pyproject.toml are the same version
+      # on purpose: two different ruff versions would lint the same code with
+      # different rules.  Bump them together.
       - id: ruff
         name: ruff check
         entry: ruff check --force-exclude
