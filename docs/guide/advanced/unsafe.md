@@ -1,5 +1,7 @@
 # Unsafe Features
 
+If you just want a workflow to run, you can skip this page: the defaults below are the right ones. Before touching any of them, read [Composition & Execution](/guide/concepts/compose_and_exec) and [Execution & Interrupt](/guide/concepts/exec_and_interrupt) first, so you know which layer you are changing.
+
 The `amrita_sense._unsafe` module exposes internal engine switches that alter low-level framework behavior. These switches are **not** meant for casual use — they are implementation details surfaced for rare edge cases where the default behavior is insufficient.
 
 ::: warning

@@ -1,5 +1,7 @@
 # Unsafe 特性
 
+如果你只是想让工作流跑起来，这一页可以先跳过：下面列出的开关，默认值就是对的。真要动它们之前，至少先读过[编排与运行](/zh/guide/concepts/compose_and_exec)和[执行与中断](/zh/guide/concepts/exec_and_interrupt)，知道自己要改的是哪一层。
+
 `amrita_sense._unsafe` 模块暴露了控制框架底层行为的内部开关。这些开关**不**适合日常使用——它们是实现细节，仅为少数无法用默认行为满足的极端场景而开放。
 
 ::: warning
