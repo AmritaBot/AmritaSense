@@ -68,7 +68,7 @@ IF(check_ready, ship).ELSE(hold)
 - **调用也是指令**——`JMP`、`CALL(to, from_adr=...)` 配合 `RET`、`INVOKE`，以及让地址更好读的 `ALIAS`。返回地址放在显式栈上，递归与重入只是栈的纪律问题。
 - **结构化错误处理**——`Try(do).CATCH(Exc, handler).THEN(on_success).FINALLY(cleanup)`，编译成跳转目标，而不是让异常穿过节点边界继续上漂。
 - **中断、挂起与上下文栈**——`INT` 把解释器状态（指针、异常忽略表、注入参数、返回地址栈）快照到上下文栈再跳转，`IRET` 弹出快照并还原；`PUSH_CONTEXT` / `POP_CONTEXT` 手动做同一件事；`RESET` 结束流程并丢弃状态，`SUSPEND` 结束流程但保留状态以便恢复。要从外部把运行中的流程停住，`SuspendObjectStream` 为挂起信号与恢复信号各持一个 Future：`await stream.wait_to_suspend()` 在检查点真正阻塞后返回，`stream.resume()`（同步调用）放行。
-- **调用、分叉与批量**——`CALL` / `RET` 与 `INVOKE` 都在当前解释器内执行：同一份依赖缓存、同一个对象流，不会在你的注入外面多套一层帧。需要独立成家的流程时用 `fork_interpreter`，子解释器有自己的指针、依赖缓存与生命周期作用域，并挂在父级下供 `wait_all` / `terminate_all` 收敛——不想共用父级对象流就显式传 `object_io=`。`BATCH_RUN` 负责批量扇出，不必手写 gather。
+- **调用、分叉与批量**——`CALL` / `RET` 与 `INVOKE` 都在当前解释器内执行：同一份依赖缓存、同一个对象流，不会在你的注入外面多套一层帧。需要独立成家的流程时用 `fork_interpreter`，子解释器有自己的指针、依赖缓存与生命周期作用域，并挂在父级下供 `wait_all` / `terminate_all` 收敛——不想共用父级对象流就显式传 `object_io=`——一条响应流只服务一个消费者，因此各自要读响应流的并发分叉得各配一条。`BATCH_RUN` 负责批量扇出，不必手写 gather。
 - **内置调试器**——`from amrita_sense.debugger import *`：按 tag 或地址下断点，`dis` / `disassemble` 反汇编，`where` / `backtrace` 看现场，`step`、`step_over`、`step_out`、`cont`（同步版，供 REPL 使用）以及给已有事件循环准备的 `*_async` 版本。打开 `_unsafe.__flags__.RESCUE_ON_PANIC` 后，流程 panic 时会落进交互式 `(sdb)`；无终端环境则附加 `PanicReport` 并把原异常继续抛出。
 - **声明式依赖注入**——参数按名字与类型匹配：`Depends(provider)`、`use_cache`、生成器 provider 带生命周期 `scope`（`call` / `dispatch` / `workflow`）与确定的析构顺序，`None` 是合法值时用 `optional=True`，`max_concurrency` 用于限制同一声明同时在飞的解析数量。
 - **事件**——`on_event`、`Matcher`、`EventRegistry` 与 `TRIGGER_EVENT`，让事件驱动的处理器走同一套节点与注入机制。
