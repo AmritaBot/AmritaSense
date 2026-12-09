@@ -11,16 +11,25 @@ repos:
         types_or: [python, toml, yaml, shell, ini]
         pass_filenames: true
 
+      # `language: python` lets pre-commit build an isolated environment and
+      # install ruff itself.  `language: system` with `uv run` assumed uv was
+      # on PATH, which pre-commit.ci's runner image does not provide.
+      #
+      # The pin below and the dev extra in pyproject.toml are the same version
+      # on purpose: two different ruff versions would lint the same code with
+      # different rules.  Bump them together.
       - id: ruff
         name: ruff check
-        entry: uv run ruff check --force-exclude
-        language: system
+        entry: ruff check --force-exclude
+        language: python
+        additional_dependencies: ["ruff==0.15.12"]
         types_or: [python, pyi]
         require_serial: true
 
       - id: ruff-format
         name: ruff format
-        entry: uv run ruff format --force-exclude
-        language: system
+        entry: ruff format --force-exclude
+        language: python
+        additional_dependencies: ["ruff==0.15.12"]
         types_or: [python, pyi]
         require_serial: true

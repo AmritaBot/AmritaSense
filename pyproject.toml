@@ -20,7 +20,7 @@ dependencies = [
 
 [tool.uv]
 dev-dependencies = [
-    "ruff>=0.12.8",
+    "ruff==0.15.12",  # keep in step with .pre-commit-config.yaml
     "pytest>=8.4.1",
     "py-spy>=0.4.1",
     "pyright>=1.1.407",
